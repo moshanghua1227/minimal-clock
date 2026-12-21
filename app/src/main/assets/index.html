@@ -1,0 +1,153 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>极简时钟</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{margin:0;background:black;color:#fafafa;font:15px Arial,sans-serif;overflow:hidden;--w:min(42vw,65vh);--h:calc(var(--w)*.79)}
+button,label{cursor:pointer}button,input,select{color:inherit;background:#202020;font:inherit;border:none;border-radius:32px;padding:0 20px;height:46px}button:active{opacity:.65}button.on,#play{background:#fafafa;color:#111;font-weight:bold}
+header,footer,main,.line,.actions,.face,.settings-button,.rail{display:flex;align-items:center;justify-content:center}
+header,footer{position:fixed;left:0;width:100%;transition:opacity .35s;z-index:2}
+header{top:0;padding:3vh 4vw;justify-content:flex-end}
+.settings-button{gap:11px;background:none;padding:0 5px;color:#ddd}
+
+footer{bottom:4vh}nav{background:#141414;padding:4px;border:1px solid #272727;border-radius:36px;display:flex}
+nav button{background:none;color:#aaa;font-size:14px;height:44px;padding:0 clamp(10px,2vw,32px)}
+main{position:fixed;inset:0;flex-direction:column;gap:3.5vh}
+.line{color:#ccc;letter-spacing:2px;font-size:clamp(14px,2.5vh,24px);height:30px}
+.face{gap:calc(var(--w)*.092)}
+.card{position:relative;width:var(--w);height:var(--h);font:bold calc(var(--w)*.807)/1 Arial,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.sheet{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}
+.sheet span{flex:none;white-space:nowrap;padding-right:.025em;transform:scale(var(--fit,1),1.1)}
+.card:first-child:before{content:"";position:absolute;left:103%;top:38%;background:#ddd;border-radius:50%;width:.032em;height:.032em;box-shadow:0 .195em #ddd}
+.rail{gap:14px;height:28px;color:#ddd;font: bold 18px monospace}
+#track{display:flex;align-items:center;justify-content:space-between;width:min(44vw,420px)}
+i{width:2px;height:6px;background:#393939;border-radius:3px}i:nth-child(5n+1){height:13px}i.lit{background:#ddd}
+.actions{gap:12px}.actions button{min-width:88px}#play{min-width:120px}
+.hide header,.hide footer,.hide .actions,.pure .rail,.pure .line{opacity:0;pointer-events:none}
+#shade{position:fixed;inset:0;background:#000b;z-index:6;display:grid;place-items:center}
+[hidden]{display:none!important}
+section{padding:22px 24px;background:#161616;border:1px solid #333;border-radius:26px;width:min(92vw,430px);max-height:90vh;overflow:auto}
+section div,section label{display:flex;align-items:center;justify-content:space-between;min-height:51px;border-bottom:1px solid #292929}
+h2{margin:0;font-size:21px}section button{height:40px;padding:0 15px}
+input{accent-color:white;width:23px;height:23px}input[type=number]{width:90px;height:38px;user-select:auto}
+small{color:#aaa}
+#week{height:128px;align-items:end;padding:10px 0}#week span{text-align:center;font-size:12px;color:#bbb}#week b{background:white;display:block;width:17px;margin:6px auto;border-radius:4px}
+@media(max-aspect-ratio:4/5){body{--w:min(73vw,36vh);--h:calc(var(--w)*.77)}.face{flex-direction:column;gap:1.6vh}.card:first-child:before{display:none}main{gap:2vh}#track{width:56vw}}
+@media(max-height:490px){body{--w:min(40vw,42vh)}header{padding:0 4vw}footer{bottom:1vh}main{gap:1vh}nav button,.actions button{height:36px}.line{height:21px}}
+@media(min-aspect-ratio:4/5) and (max-height:580px){body{--w:min(42vw,53vh)}} @media(max-height:420px){body{--w:min(40vw,40vh)}} @media(max-width:390px){nav button{padding:0 8px}.actions{gap:6px}.actions button{min-width:72px;padding:0 14px}} </style>
+<header><button class="settings-button" id="settings" aria-label="设置"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button></header>
+<main><div class="line" id="caption"></div><div class="face"><div class="card"><div class="sheet"><span></span></div></div><div class="card"><div class="sheet"><span></span></div></div></div>
+<div class="rail"><div id="track"></div><span id="seconds"></span></div>
+<div class="actions" hidden><button id="reset">重置</button><button id="play">开始</button><button id="edit">时长</button></div></main>
+<footer><nav><button>时钟</button><button>专注</button><button>正计时</button><button>倒计时</button><button>统计</button></nav></footer>
+<div id="shade" hidden><section><div><h2 id="title"></h2><button id="close">完成</button></div><article id="panel"></article></section></div>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],pad=n=>String(n).padStart(2,'0'),day=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-')
+let state={mode:0,awake:true,sec:true,date:true,h12:false,sound:true,quiet:false,study:25,rest:5,count:10,history:{},t:[null,{},{},{}]}
+try{Object.assign(state,JSON.parse(localStorage.clockState||'{}'))}catch(e){}
+let m=state.mode,timeout,prev=-1,labels=['时钟','专注','正计时','倒计时'],busy=false
+function save(){try{localStorage.clockState=JSON.stringify(state)}catch(e){}}
+function awake(){if(window.Pad)Pad.awake(state.awake)}
+function wake(){document.body.className='';clearTimeout(timeout);timeout=setTimeout(()=>{if(!m||state.t[m].start)document.body.className='hide'+(state.quiet&&(!m||elapsed(state.t[m])<6000000)?' pure':'')},5500)}
+function fit(c){
+ for(const el of c.querySelectorAll('span'))el.style.setProperty('--fit',Math.min(1,c.clientWidth*.89/el.offsetWidth))
+}
+window.addEventListener('resize',()=>cards.forEach(fit))
+document.fonts.ready.then(()=>cards.forEach(fit))
+function displayNumber(c,n){
+ if(c.dataset.num===n)return
+ c.dataset.num=n
+ c.querySelector('span').textContent=n
+ fit(c)
+}
+$('#track').innerHTML='<i></i>'.repeat(60)
+const marks=all('i'),cards=all('.card')
+function duration(j){return (j===1?state.t[1].rest?state.rest:state.study:state.count)*60000}
+function elapsed(t){return (t.used||0)+(t.start?Math.max(0,Date.now()-t.start):0)}
+const nativeTimers=!!(window.Pad&&Pad.timers)
+let snapshot=''
+function accept(raw){
+ if(!raw||raw===snapshot)return
+ const d=JSON.parse(raw)
+ if(!d.t)return
+ snapshot=raw
+ Object.assign(state,d);save();wake()
+}
+function command(op,j=0){
+ const {t,history,study,rest,count,sound}=state
+ accept(Pad.timers(op,j,JSON.stringify({t,history,study,rest,count,sound})))
+}
+function tick(){
+ if(nativeTimers){
+  accept(Pad.latest())
+  const j=Pad.target()
+  if(j){$('#shade').hidden=true;m=state.mode=j;save();layout();wake()}
+ }
+ let d=new Date(),a=d.getHours(),b=d.getMinutes(),s=d.getSeconds(),desc=state.date?d.getFullYear()+' 年 '+(d.getMonth()+1)+' 月 '+d.getDate()+' 日　星期'+'日一二三四五六'[d.getDay()]:''
+ if(state.h12){desc+=(a<12?'　AM':'　PM');a=a%12||12}
+ for(let j of [1,3]){
+  let t=state.t[j]
+  if(t.start&&elapsed(t)>=duration(j)){
+   if(nativeTimers){
+    command("due",j)
+    if(state.sound&&Pad.status()==="通知未开启")Pad.ring()
+    continue
+   }
+   if(j===1&&!t.rest){let k=day(new Date(t.start+duration(j)-(t.used||0)));state.history[k]=(state.history[k]||0)+state.study}
+   state.t[j]={rest:j===1&&!t.rest,done:true};save();wake()
+   if(state.sound&&window.Pad)Pad.ring()
+   if(j!==m&&!(m&&state.t[m].start)&&$("#shade").hidden){m=state.mode=j;save();layout()}
+  }
+ }
+ if(m){
+ let t=state.t[m],v=m===2?Math.floor(elapsed(t)/1000):Math.ceil((duration(m)-elapsed(t))/1000)
+ v=Math.max(0,v);a=Math.floor(v/60)%100;b=v%60;s=b
+ desc=(m===1?(t.rest?'休息':'专注'):labels[m])+(t.done?'　·　上一轮已完成':t.start?'　·　进行中':t.used?'　·　已暂停':'　·　分 / 秒')
+ if(v>=6000){a=Math.floor(v/3600);b=Math.floor(v/60)%60;desc=labels[m]+'　·　时 / 分　'+pad(s)+' 秒'}
+ $('#play').textContent=t.start?'暂停':t.used?'继续':m===1&&t.rest?'开始休息':'开始'
+ $('#edit').textContent=m===1&&t.rest?'跳过休息':'时长'
+ }
+ $('#caption').textContent=desc;displayNumber(cards[0],pad(a));displayNumber(cards[1],pad(b))
+ if(prev!==s){$('#seconds').textContent=pad(s);marks.forEach((e,i)=>e.classList.toggle('lit',i<=s));prev=s}
+}
+function layout(){
+ all('nav button').forEach((e,j)=>e.classList.toggle('on',j===m))
+ $('.actions').hidden=!m;$('.rail').hidden=!!m||!state.sec;$('#edit').hidden=m===2
+ cards.forEach(c=>delete c.dataset.num)
+}
+function select(j){m=state.mode=j;save();layout();tick();wake()}
+function back(){if(!$('#shade').hidden){$('#shade').hidden=true;wake();return true}if(m||document.body.className){select(0);return true}return false}
+function modal(title,body){$('#title').textContent=title;$('#panel').innerHTML=body;$('#shade').hidden=false;$('section').scrollTop=0}
+$('#close').onclick=back;$('#shade').onclick=e=>{if(e.target===$('#shade'))back()}
+$('#settings').onclick=()=>{
+ let opts={awake:'屏幕常亮',sec:'显示秒数',date:'显示日期',h12:'12 小时制',quiet:'沉浸模式 · 静置后仅显示数字',sound:'计时结束提示音'}
+ modal('设置',Object.keys(opts).map(k=>'<label>'+opts[k]+'<input type=checkbox id="'+k+'" '+(state[k]?'checked':'')+'></label>').join('')+'<p><small>轻触屏幕唤出菜单。</small></p>')
+ if(nativeTimers){
+  $('#panel').insertAdjacentHTML('afterbegin','<div>流体云与通知<button id="permissions"></button></div>')
+  $('#permissions').textContent=Pad.status()
+  $('#permissions').onclick=()=>Pad.preferences()
+ }
+ for(let k in opts)$('#'+k).onchange=e=>{state[k]=e.target.checked;if(nativeTimers&&k==='sound')command('settings');awake();save();layout();tick()}
+}
+function stats(){
+ let days=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);return [d.getDate(),state.history[day(d)]||0]})
+ let peak=Math.max(1,...days.map(d=>d[1]))
+ modal('专注统计','<p>今日　'+days[6][1]+' 分钟</p><p>近七天　'+days.reduce((s,d)=>s+d[1],0)+' 分钟</p><div id="week">'+days.map(([n,v])=>'<span>'+v+'<b style="height:'+Math.max(2,v/peak*76)+'px"></b>'+n+'日</span>').join('')+'</div><p><small>只统计已完成的专注轮次，数据保存在本机。</small></p>')
+}
+all('nav button').forEach((e,j)=>e.onclick=()=>j===4?stats():select(j))
+$('#play').onclick=()=>{if(nativeTimers){accept(Pad.latest());command(state.t[m].start?'pause':'start',m);tick();wake();return}let t=state.t[m];if(t.start){t.used=elapsed(t);t.start=0}else{t.done=false;t.start=Date.now()}save();tick();wake()}
+$('#reset').onclick=()=>{if(nativeTimers)command('reset',m);else state.t[m]={};save();tick()}
+$('#edit').onclick=()=>{
+ if(m===1&&state.t[1].rest){$('#reset').click();return}
+ let keys=m===1?['study','rest']:['count']
+ modal('设置时长',keys.map(k=>'<label>'+({study:'专注',rest:'休息',count:'倒计时'})[k]+'（分钟）<input id="'+k+'" type=number inputmode=numeric min=1 max=99 value="'+state[k]+'"></label>').join('')+'<p><small>可选 1–99 分钟，应用后重置当前计时。</small></p><button id="apply">应用</button>')
+ $('#apply').onclick=()=>{for(let k of keys){let v=Number($('#'+k).value);if(!Number.isInteger(v)||v<1||v>99){$('#'+k).focus();return}}keys.forEach(k=>state[k]=Number($('#'+k).value));back();$('#reset').click()}
+}
+document.addEventListener('pointerdown',wake);document.addEventListener('visibilitychange',()=>{tick();wake()})
+document.onkeydown=e=>{if(e.code==='Space'&&m&&$('#shade').hidden){e.preventDefault();$('#play').click()}}
+if(nativeTimers){
+ command("init")
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('#permissions'))$('#permissions').textContent=Pad.status()})
+}
+awake();select(m);setInterval(tick,250)
+</script></html>
