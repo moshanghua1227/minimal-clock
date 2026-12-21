@@ -2,6 +2,14 @@
 
 面向 Android 手机和平板的黑白全屏时钟与专注计时器。适合在书桌上常亮使用，无广告、无账户、无需联网。
 
+<img width="1230" height="575" alt="image" src="https://github.com/user-attachments/assets/3eb38fe2-8c43-43d1-b359-e162175a4f3d" />
+
+
+
+图为 v1.0.0 界面预览；v1.0.1 已移除左上角 Logo 和文字。
+
+共同开发者：ChatGPT
+
 [English README](README.en.md)
 
 ## 下载
